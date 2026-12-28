@@ -1,0 +1,17 @@
+# Flutter / Dart
+**/.dart_tool/
+**/build/
+**/android/local.properties
+
+# Kotlin / Gradle
+**/.gradle/
+**/out/
+
+# Node / Vite
+**/node_modules/
+**/dist/
+
+# Local environment files
+**/.env
+**/.env.local
+!database/.env.example
