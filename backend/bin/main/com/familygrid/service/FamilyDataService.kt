@@ -2,6 +2,8 @@ package com.familygrid.service
 
 import com.familygrid.api.ApiException
 import com.familygrid.api.notFound
+import com.familygrid.model.CreateFamilyMemberSizeRequest
+import com.familygrid.model.FamilyMemberSizeDto
 import com.familygrid.model.MeasurementDto
 import com.familygrid.model.MeasurementRequest
 import com.familygrid.model.NoteDto
@@ -9,6 +11,7 @@ import com.familygrid.model.NoteRequest
 import com.familygrid.model.PurchaseDto
 import com.familygrid.model.PurchaseRequest
 import com.familygrid.model.UpdateMeasurementRequest
+import com.familygrid.model.UpdateFamilyMemberSizeRequest
 import com.familygrid.model.UpdateNoteRequest
 import com.familygrid.model.UpdatePurchaseRequest
 import com.familygrid.persistence.CatalogRepository
@@ -17,6 +20,7 @@ import com.familygrid.persistence.FamilyRepository
 import io.ktor.http.HttpStatusCode
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.sql.SQLException
 
 class FamilyDataService(
     private val families: FamilyRepository,
@@ -95,9 +99,95 @@ class FamilyDataService(
         }
     }
 
-    fun purchases(userId: Long, familyId: Long): List<PurchaseDto> {
+    fun memberSizes(userId: Long, familyId: Long, memberId: Long): List<FamilyMemberSizeDto> {
+        ensureMember(userId, familyId, memberId)
+        return data.listMemberSizes(familyId, memberId)
+    }
+
+    fun memberSize(
+        userId: Long,
+        familyId: Long,
+        memberId: Long,
+        memberSizeId: Long,
+    ): FamilyMemberSizeDto {
+        ensureMember(userId, familyId, memberId)
+        return data.memberSize(familyId, memberId, memberSizeId)
+            ?: notFound("Family member size")
+    }
+
+    fun createMemberSize(
+        userId: Long,
+        familyId: Long,
+        memberId: Long,
+        request: CreateFamilyMemberSizeRequest,
+    ): FamilyMemberSizeDto {
+        ensureMember(userId, familyId, memberId)
+        ensureBrand(request.brandId)
+        val normalized = CreateFamilyMemberSizeRequest(
+            brandId = request.brandId,
+            category = validatedText(request.category, "category", 80),
+            sizeSystem = validatedText(request.sizeSystem, "sizeSystem", 40),
+            label = validatedText(request.label, "label", 40),
+        )
+        return try {
+            data.createMemberSize(familyId, memberId, normalized)
+                ?: notFound("Family member")
+        } catch (failure: SQLException) {
+            if (failure.sqlState == "23505") memberSizeConflict()
+            throw failure
+        }
+    }
+
+    fun updateMemberSize(
+        userId: Long,
+        familyId: Long,
+        memberId: Long,
+        memberSizeId: Long,
+        request: UpdateFamilyMemberSizeRequest,
+    ): FamilyMemberSizeDto {
+        ensureMember(userId, familyId, memberId)
+        if (request.brandId == null && request.category == null &&
+            request.sizeSystem == null && request.label == null
+        ) {
+            emptyUpdate()
+        }
+        request.brandId?.let(::ensureBrand)
+        val normalized = UpdateFamilyMemberSizeRequest(
+            brandId = request.brandId,
+            category = request.category?.let { validatedText(it, "category", 80) },
+            sizeSystem = request.sizeSystem?.let { validatedText(it, "sizeSystem", 40) },
+            label = request.label?.let { validatedText(it, "label", 40) },
+        )
+        return try {
+            data.updateMemberSize(familyId, memberId, memberSizeId, normalized)
+                ?: notFound("Family member size")
+        } catch (failure: SQLException) {
+            if (failure.sqlState == "23505") memberSizeConflict()
+            throw failure
+        }
+    }
+
+    fun deleteMemberSize(
+        userId: Long,
+        familyId: Long,
+        memberId: Long,
+        memberSizeId: Long,
+    ) {
+        ensureMember(userId, familyId, memberId)
+        if (!data.deleteMemberSize(familyId, memberId, memberSizeId)) {
+            notFound("Family member size")
+        }
+    }
+
+    fun purchases(
+        userId: Long,
+        familyId: Long,
+        query: String? = null,
+        memberId: Long? = null,
+        brandId: Long? = null,
+    ): List<PurchaseDto> {
         ensureFamily(userId, familyId)
-        return data.listPurchases(familyId)
+        return data.listPurchases(familyId, query, memberId, brandId)
     }
 
     fun purchase(userId: Long, familyId: Long, purchaseId: Long): PurchaseDto {
@@ -146,6 +236,11 @@ class FamilyDataService(
     fun notes(userId: Long, familyId: Long): List<NoteDto> {
         ensureFamily(userId, familyId)
         return data.listNotes(familyId)
+    }
+
+    fun notesForMember(userId: Long, familyId: Long, memberId: Long): List<NoteDto> {
+        ensureMember(userId, familyId, memberId)
+        return data.listNotesForMember(familyId, memberId)
     }
 
     fun note(userId: Long, familyId: Long, noteId: Long): NoteDto {
@@ -225,6 +320,17 @@ class FamilyDataService(
     private fun ensureSize(sizeId: Long) {
         if (catalog.size(sizeId) == null) notFound("Size")
     }
+
+    private fun ensureBrand(brandId: Long) {
+        if (catalog.brand(brandId) == null) notFound("Brand")
+    }
+
+    private fun memberSizeConflict(): Nothing =
+        throw ApiException(
+            HttpStatusCode.Conflict,
+            "member_size_exists",
+            "A saved size for this brand, category, and size system already exists for this family member.",
+        )
 
     private fun PurchaseRequest.normalized(): PurchaseRequest {
         val productName = validatedText(productName, "productName", 200)

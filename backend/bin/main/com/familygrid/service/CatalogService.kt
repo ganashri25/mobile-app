@@ -8,22 +8,29 @@ import com.familygrid.model.SizeDto
 import com.familygrid.model.SizeRequest
 import com.familygrid.model.UpdateBrandRequest
 import com.familygrid.model.UpdateSizeRequest
+import com.familygrid.persistence.BrandDeleteResult
 import com.familygrid.persistence.CatalogRepository
 import io.ktor.http.HttpStatusCode
+import java.sql.SQLException
 
 class CatalogService(private val catalog: CatalogRepository) {
-    fun brands(): List<BrandDto> = catalog.listBrands()
+    fun brands(query: String? = null): List<BrandDto> = catalog.listBrands(query)
 
     fun brand(brandId: Long): BrandDto =
         catalog.brand(brandId) ?: notFound("Brand")
 
     fun createBrand(request: BrandRequest): BrandDto =
-        catalog.createBrand(
-            BrandRequest(
-                name = validatedText(request.name, "name", 120),
-                websiteUrl = websiteUrl(request.websiteUrl),
-            ),
-        )
+        try {
+            catalog.createBrand(
+                BrandRequest(
+                    name = validatedText(request.name, "name", 120),
+                    websiteUrl = websiteUrl(request.websiteUrl),
+                ),
+            )
+        } catch (failure: SQLException) {
+            if (failure.sqlState == "23505") brandNameConflict()
+            throw failure
+        }
 
     fun updateBrand(brandId: Long, request: UpdateBrandRequest): BrandDto {
         if (request.name == null && request.websiteUrl == null) {
@@ -35,16 +42,36 @@ class CatalogService(private val catalog: CatalogRepository) {
         }
         val name = request.name?.let { validatedText(it, "name", 120) }
         val website = request.websiteUrl?.let(::websiteUrl)
-        return catalog.updateBrand(brandId, name, website) ?: notFound("Brand")
+        return try {
+            catalog.updateBrand(brandId, name, website) ?: notFound("Brand")
+        } catch (failure: SQLException) {
+            if (failure.sqlState == "23505") brandNameConflict()
+            throw failure
+        }
     }
 
     fun deleteBrand(brandId: Long) {
-        if (!catalog.deleteBrand(brandId)) notFound("Brand")
+        val result = try {
+            catalog.deleteBrand(brandId)
+        } catch (failure: SQLException) {
+            if (failure.sqlState == "23503") brandPurchaseConflict()
+            throw failure
+        }
+        when (result) {
+            BrandDeleteResult.DELETED -> Unit
+            BrandDeleteResult.NOT_FOUND -> notFound("Brand")
+            BrandDeleteResult.PURCHASES_EXIST -> brandPurchaseConflict()
+        }
     }
 
-    fun sizes(brandId: Long): List<SizeDto> {
+    fun sizes(
+        brandId: Long,
+        query: String? = null,
+        category: String? = null,
+        sizeSystem: String? = null,
+    ): List<SizeDto> {
         brand(brandId)
-        return catalog.listSizes(brandId)
+        return catalog.listSizes(brandId, query, category, sizeSystem)
     }
 
     fun createSize(brandId: Long, request: SizeRequest): SizeDto {
@@ -97,4 +124,18 @@ class CatalogService(private val catalog: CatalogRepository) {
         }
         return value
     }
+
+    private fun brandNameConflict(): Nothing =
+        throw ApiException(
+            HttpStatusCode.Conflict,
+            "brand_name_exists",
+            "A brand with this name already exists.",
+        )
+
+    private fun brandPurchaseConflict(): Nothing =
+        throw ApiException(
+            HttpStatusCode.Conflict,
+            "brand_has_purchases",
+            "This brand cannot be deleted while its sizes are used in purchase history. No data was removed.",
+        )
 }

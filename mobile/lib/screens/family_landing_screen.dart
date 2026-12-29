@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../api/auth_api.dart';
 import '../api/family_api.dart';
+import '../api/user_facing_error.dart';
 import '../auth/auth_controller.dart';
 
 class FamilyLandingScreen extends StatefulWidget {
@@ -63,7 +64,14 @@ class _FamilyLandingScreenState extends State<FamilyLandingScreen> {
       final family = await _api.createFamily(token, name);
       if (mounted) context.go('/family/${family.id}');
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(
+          () => _error = userFacingError(
+            error,
+            fallback: 'Could not create your family. Please try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -83,7 +91,12 @@ class _FamilyLandingScreenState extends State<FamilyLandingScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content:
-                Text('Could not securely clear the saved session: $error')),
+                Text(
+                  userFacingError(
+                    error,
+                    fallback: 'Could not clear the saved session. Please try again.',
+                  ),
+                )),
       );
     }
   }
@@ -101,6 +114,16 @@ class _FamilyLandingScreenState extends State<FamilyLandingScreen> {
           title: const Text('Your families'),
           actions: [
             IconButton(
+              tooltip: 'Profile',
+              onPressed: () => context.go('/profile'),
+              icon: const Icon(Icons.person_outline_rounded),
+            ),
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: () => context.go('/settings'),
+              icon: const Icon(Icons.settings_outlined),
+            ),
+            IconButton(
               tooltip: 'Sign out',
               onPressed: _signOut,
               icon: const Icon(Icons.logout_rounded),
@@ -116,7 +139,7 @@ class _FamilyLandingScreenState extends State<FamilyLandingScreen> {
               }
               if (snapshot.hasError) {
                 return _LandingMessage(
-                  message: snapshot.error.toString(),
+                  message: userFacingError(snapshot.error!),
                   actionLabel: 'Try again',
                   onPressed: _reload,
                   isError: true,

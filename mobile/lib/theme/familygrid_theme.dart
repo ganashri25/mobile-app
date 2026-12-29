@@ -29,6 +29,7 @@ abstract final class FamilygridTheme {
 
     return ThemeData(
       colorScheme: scheme,
+      fontFamily: 'Inter',
       scaffoldBackgroundColor: FamilygridColors.cream,
       useMaterial3: true,
       appBarTheme: const AppBarTheme(
@@ -41,7 +42,7 @@ abstract final class FamilygridTheme {
         titleTextStyle: TextStyle(
           color: FamilygridColors.deepNavy,
           fontSize: 20,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w600,
         ),
       ),
       iconTheme: const IconThemeData(color: FamilygridColors.teal),
@@ -65,7 +66,7 @@ abstract final class FamilygridTheme {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: const TextStyle(
             fontSize: 15,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -75,15 +76,21 @@ abstract final class FamilygridTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: FamilygridColors.cream,
-        labelStyle: const TextStyle(color: FamilygridColors.deepNavy),
-        helperStyle: const TextStyle(color: FamilygridColors.deepNavy),
+        labelStyle: const TextStyle(
+          color: FamilygridColors.deepNavy,
+          fontWeight: FontWeight.w500,
+        ),
+        helperStyle: const TextStyle(
+          color: FamilygridColors.deepNavy,
+          fontWeight: FontWeight.w500,
+        ),
         errorStyle: const TextStyle(
           color: FamilygridColors.deepNavy,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
         ),
         floatingLabelStyle: const TextStyle(
           color: FamilygridColors.teal,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
         ),
         prefixIconColor: FamilygridColors.teal,
         suffixIconColor: FamilygridColors.teal,
@@ -123,13 +130,29 @@ abstract final class FamilygridTheme {
         headlineMedium: TextStyle(
           color: FamilygridColors.deepNavy,
           fontSize: 30,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w600,
           letterSpacing: -0.8,
+        ),
+        headlineSmall: TextStyle(
+          color: FamilygridColors.deepNavy,
+          fontSize: 24,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.4,
         ),
         titleLarge: TextStyle(
           color: FamilygridColors.deepNavy,
           fontSize: 20,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w600,
+        ),
+        titleMedium: TextStyle(
+          color: FamilygridColors.deepNavy,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+        labelLarge: TextStyle(
+          color: FamilygridColors.deepNavy,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
         ),
         bodyLarge: TextStyle(
           color: FamilygridColors.deepNavy,
@@ -138,6 +161,167 @@ abstract final class FamilygridTheme {
         ),
         bodyMedium: TextStyle(
           color: FamilygridColors.deepNavy,
+          fontSize: 14,
+          height: 1.5,
+        ),
+      ),
+    );
+  }
+
+  static ThemeData get dark {
+    const surface = Color(0xFF1D2A4A);
+    final scheme = ColorScheme.fromSeed(
+      seedColor: FamilygridColors.mint,
+      brightness: Brightness.dark,
+    ).copyWith(
+      primary: FamilygridColors.mint,
+      onPrimary: FamilygridColors.deepNavy,
+      secondary: FamilygridColors.teal,
+      onSecondary: FamilygridColors.cream,
+      tertiary: FamilygridColors.coral,
+      onTertiary: FamilygridColors.deepNavy,
+      surface: surface,
+      onSurface: FamilygridColors.cream,
+      error: FamilygridColors.coral,
+      onError: FamilygridColors.deepNavy,
+      outline: FamilygridColors.mint,
+    );
+
+    return ThemeData(
+      colorScheme: scheme,
+      fontFamily: 'Inter',
+      scaffoldBackgroundColor: FamilygridColors.deepNavy,
+      useMaterial3: true,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: FamilygridColors.deepNavy,
+        foregroundColor: FamilygridColors.cream,
+        surfaceTintColor: Colors.transparent,
+        centerTitle: false,
+        elevation: 0,
+        iconTheme: IconThemeData(color: FamilygridColors.mint),
+        titleTextStyle: TextStyle(
+          color: FamilygridColors.cream,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      iconTheme: const IconThemeData(color: FamilygridColors.mint),
+      cardTheme: CardThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side:
+              BorderSide(color: FamilygridColors.mint.withValues(alpha: 0.25)),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: FamilygridColors.mint,
+          foregroundColor: FamilygridColors.deepNavy,
+          disabledBackgroundColor:
+              FamilygridColors.mint.withValues(alpha: 0.35),
+          disabledForegroundColor: FamilygridColors.cream,
+          minimumSize: const Size(48, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: surface,
+        labelStyle: const TextStyle(
+          color: FamilygridColors.cream,
+          fontWeight: FontWeight.w500,
+        ),
+        helperStyle: const TextStyle(
+          color: FamilygridColors.cream,
+          fontWeight: FontWeight.w500,
+        ),
+        errorStyle: const TextStyle(
+          color: FamilygridColors.coral,
+          fontWeight: FontWeight.w500,
+        ),
+        floatingLabelStyle: const TextStyle(
+          color: FamilygridColors.mint,
+          fontWeight: FontWeight.w500,
+        ),
+        prefixIconColor: FamilygridColors.mint,
+        suffixIconColor: FamilygridColors.mint,
+        hintStyle: TextStyle(
+          color: FamilygridColors.cream.withValues(alpha: 0.72),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: FamilygridColors.mint),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(
+            color: FamilygridColors.cream,
+            width: 2,
+          ),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: FamilygridColors.coral),
+        ),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: FamilygridColors.mint,
+        linearTrackColor: surface,
+      ),
+      dividerTheme: DividerThemeData(
+        color: FamilygridColors.mint.withValues(alpha: 0.22),
+        thickness: 1,
+      ),
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: FamilygridColors.mint,
+        selectionColor: FamilygridColors.teal,
+        selectionHandleColor: FamilygridColors.mint,
+      ),
+      textTheme: const TextTheme(
+        headlineMedium: TextStyle(
+          color: FamilygridColors.cream,
+          fontSize: 30,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.8,
+        ),
+        headlineSmall: TextStyle(
+          color: FamilygridColors.cream,
+          fontSize: 24,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.4,
+        ),
+        titleLarge: TextStyle(
+          color: FamilygridColors.cream,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+        ),
+        titleMedium: TextStyle(
+          color: FamilygridColors.cream,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+        labelLarge: TextStyle(
+          color: FamilygridColors.cream,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+        bodyLarge: TextStyle(
+          color: FamilygridColors.cream,
+          fontSize: 16,
+          height: 1.55,
+        ),
+        bodyMedium: TextStyle(
+          color: FamilygridColors.cream,
           fontSize: 14,
           height: 1.5,
         ),

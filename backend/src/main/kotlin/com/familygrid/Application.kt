@@ -43,6 +43,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import java.net.URI
 import java.sql.SQLException
 import java.util.UUID
 import javax.sql.DataSource
@@ -68,6 +69,7 @@ fun Application.module(
     dataSource: DataSource,
     jwtTokens: JwtTokens,
     passwordResetSender: PasswordResetSender? = PasswordResetMailer.fromEnvironment(),
+    corsAllowedOrigins: List<String> = configuredCorsOrigins(),
 ) {
     val users = UserRepository(dataSource)
     val sessions = AuthSessionRepository(dataSource)
@@ -83,14 +85,27 @@ fun Application.module(
         })
     }
     install(CORS) {
-        allowHost("localhost:5173")
-        allowHost("127.0.0.1:5173")
+        corsAllowedOrigins.forEach { origin ->
+            val uri = URI(origin)
+            require(
+                uri.scheme in setOf("http", "https") &&
+                    !uri.host.isNullOrBlank() &&
+                    uri.userInfo == null &&
+                    uri.rawPath.isNullOrEmpty() &&
+                    uri.query == null &&
+                    uri.fragment == null,
+            ) {
+                "CORS_ALLOWED_ORIGINS entries must be HTTP(S) origins without paths."
+            }
+            val host = uri.host + if (uri.port == -1) "" else ":${uri.port}"
+            allowHost(host, schemes = listOf(uri.scheme))
+        }
         allowMethod(HttpMethod.Get)
         allowMethod(HttpMethod.Post)
         allowMethod(HttpMethod.Patch)
         allowMethod(HttpMethod.Delete)
-        allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
+        allowHeader(HttpHeaders.ContentType)
     }
     install(Authentication) {
         jwt("familygrid-auth") {
@@ -205,6 +220,14 @@ fun Application.module(
         familyRoutes(familyService, familyDataService)
         catalogRoutes(catalogService)
     }
+}
+
+private fun configuredCorsOrigins(): List<String> {
+    val configured = System.getenv("CORS_ALLOWED_ORIGINS") ?: return listOf(
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    )
+    return configured.split(',').map(String::trim).filter(String::isNotEmpty)
 }
 
 @kotlinx.serialization.Serializable

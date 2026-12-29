@@ -116,18 +116,38 @@ class FamilyRepository(private val dataSource: DataSource) {
         }
     }
 
-    fun listMembers(familyId: Long): List<FamilyMemberDto> =
+    fun listMembers(
+        familyId: Long,
+        query: String? = null,
+        relationship: String? = null,
+    ): List<FamilyMemberDto> =
         dataSource.read { connection ->
-            connection.prepareStatement(
-                """
+            val conditions = mutableListOf("family_id = ?")
+            val params = mutableListOf<Any>(familyId)
+            if (!query.isNullOrBlank()) {
+                val pattern = likePattern(query)
+                conditions += "(name ILIKE ? ESCAPE '\\' OR relationship ILIKE ? ESCAPE '\\')"
+                params += pattern
+                params += pattern
+            }
+            if (!relationship.isNullOrBlank()) {
+                conditions += "lower(relationship) = lower(?)"
+                params += relationship.trim()
+            }
+            val sql = """
                 SELECT id, family_id, name, relationship, user_id, membership_role,
                        created_at, updated_at
                 FROM family_members
-                WHERE family_id = ?
+                WHERE ${conditions.joinToString(" AND ")}
                 ORDER BY id
-                """.trimIndent(),
-            ).use { statement ->
-                statement.setLong(1, familyId)
+            """.trimIndent()
+            connection.prepareStatement(sql).use { statement ->
+                params.forEachIndexed { index, value ->
+                    when (value) {
+                        is Long -> statement.setLong(index + 1, value)
+                        is String -> statement.setString(index + 1, value)
+                    }
+                }
                 statement.executeQuery().use { result ->
                     buildList {
                         while (result.next()) add(result.toFamilyMemberDto())
@@ -215,6 +235,14 @@ class FamilyRepository(private val dataSource: DataSource) {
                 if (result.next()) result.toFamilyMemberDto() else null
             }
         }
+}
+
+private fun likePattern(input: String): String {
+    val escaped = input.trim()
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    return "%$escaped%"
 }
 
 private fun java.sql.ResultSet.toFamilyDto(role: String? = null) =

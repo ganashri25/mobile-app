@@ -5,9 +5,13 @@ import {
   ApiError,
   addFamilyMember,
   createFamily,
+  deleteFamilyMember,
+  getUserFacingError,
   getFamily,
   getFamilies,
+  getFamilyMember,
   getFamilyMembers,
+  updateFamilyMember,
   type Family,
   type FamilyMember,
 } from './api'
@@ -19,6 +23,9 @@ import {
 import { AuthProvider } from './AuthContext'
 import { useAuth } from './auth-context'
 import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from './AuthPages'
+import { ProfilePage, SettingsPage } from './AccountPages'
+import { MemberBrandSizesPage } from './MemberBrandSizesPage'
+import { MemberMeasurementsPage } from './MemberMeasurementsPage'
 import { colors } from './theme'
 import './App.css'
 
@@ -51,7 +58,7 @@ function SecondaryAction({
       }}
     >
       <RefreshIcon />
-      <Text style={{ color: colors.cream, fontSize: 13, fontWeight: '700' }}>
+      <Text style={{ color: colors.cream, fontSize: 13, fontWeight: '600' }}>
         {label}
       </Text>
     </Pressable>
@@ -161,6 +168,36 @@ function FamilyPage() {
   return <FamilyDashboardPage key={familyId} familyId={familyId} />
 }
 
+function FamilyMemberMeasurementsRoute() {
+  const { familyId = '', memberId = '' } = useParams()
+  const parsedMemberId = Number(memberId)
+  if (!Number.isSafeInteger(parsedMemberId) || parsedMemberId <= 0) {
+    return <NotFoundPage />
+  }
+  return (
+    <MemberMeasurementsPage
+      key={`${familyId}-${parsedMemberId}`}
+      familyId={familyId}
+      memberId={parsedMemberId}
+    />
+  )
+}
+
+function FamilyMemberBrandSizesRoute() {
+  const { familyId = '', memberId = '' } = useParams()
+  const parsedMemberId = Number(memberId)
+  if (!Number.isSafeInteger(parsedMemberId) || parsedMemberId <= 0) {
+    return <NotFoundPage />
+  }
+  return (
+    <MemberBrandSizesPage
+      key={`${familyId}-${parsedMemberId}`}
+      familyId={familyId}
+      memberId={parsedMemberId}
+    />
+  )
+}
+
 function FamilySectionPage() {
   const { familyId = '', section = '' } = useParams()
   if (section === 'members') {
@@ -198,7 +235,7 @@ function FamilyLanding() {
             })
             return
           }
-          setError(cause instanceof Error ? cause.message : 'Could not load your families.')
+          setError(getUserFacingError(cause, 'Could not load your families. Please try again.'))
         }
       })
     return () => controller.abort()
@@ -218,7 +255,7 @@ function FamilyLanding() {
       const family = await createFamily(auth.token, familyName)
       navigate(`/family/${family.id}`)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create your family.')
+      setError(getUserFacingError(cause, 'Could not create your family. Please try again.'))
     } finally {
       setBusy(false)
     }
@@ -300,6 +337,11 @@ function FamilyContent({ familyId }: { familyId: string }) {
   const [memberRelationship, setMemberRelationship] = useState('')
   const [memberError, setMemberError] = useState('')
   const [addingMember, setAddingMember] = useState(false)
+  const [activeMember, setActiveMember] = useState<FamilyMember | null>(null)
+  const [editingMemberId, setEditingMemberId] = useState<number | null>(null)
+  const [savingMember, setSavingMember] = useState(false)
+  const [deletingMemberId, setDeletingMemberId] = useState<number | null>(null)
+  const [memberActionError, setMemberActionError] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -322,7 +364,7 @@ function FamilyContent({ familyId }: { familyId: string }) {
           }
           setState({
             status: 'error',
-            message: cause instanceof Error ? cause.message : 'Unexpected API error.',
+            message: getUserFacingError(cause),
           })
         }
       })
@@ -348,11 +390,15 @@ function FamilyContent({ familyId }: { familyId: string }) {
     setAddingMember(true)
     setMemberError('')
     try {
-      await addFamilyMember(familyId, auth.token, { name, relationship })
+      const member = await addFamilyMember(familyId, auth.token, { name, relationship })
+      setState((current) =>
+        current.status === 'loaded'
+          ? { ...current, members: [...current.members, member] }
+          : current,
+      )
       setMemberName('')
       setMemberRelationship('')
       setShowMemberForm(false)
-      retry()
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
         await signOut()
@@ -362,16 +408,139 @@ function FamilyContent({ familyId }: { familyId: string }) {
         })
         return
       }
-      setMemberError(cause instanceof Error ? cause.message : 'Could not add this family member.')
+      setMemberError(getUserFacingError(cause, 'Could not add this family member. Please try again.'))
     } finally {
       setAddingMember(false)
     }
   }
 
+  function startEditing(member: FamilyMember) {
+    setActiveMember(null)
+    setMemberActionError('')
+    setEditingMemberId(member.id)
+    setMemberName(member.name)
+    setMemberRelationship(member.relationship)
+    setShowMemberForm(true)
+  }
+
+  async function saveMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!auth || editingMemberId === null) {
+      await addMember(event)
+      return
+    }
+    const name = memberName.trim()
+    const relationship = memberRelationship.trim()
+    if (!name || !relationship) {
+      setMemberError('Enter both a name and a relationship.')
+      return
+    }
+    setSavingMember(true)
+    setMemberError('')
+    try {
+      const updated = await updateFamilyMember(
+        familyId,
+        editingMemberId,
+        auth.token,
+        { name, relationship },
+      )
+      setState((current) =>
+        current.status === 'loaded'
+          ? {
+              ...current,
+              members: current.members.map((member) =>
+                member.id === updated.id ? updated : member,
+              ),
+            }
+          : current,
+      )
+      setShowMemberForm(false)
+      setEditingMemberId(null)
+      setMemberName('')
+      setMemberRelationship('')
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        await signOut()
+        navigate('/login', {
+          replace: true,
+          state: { notice: 'Your session expired. Please sign in again.' },
+        })
+        return
+      }
+      setMemberError(getUserFacingError(cause, 'Could not update this family member. Please try again.'))
+    } finally {
+      setSavingMember(false)
+    }
+  }
+
+  async function viewMember(memberId: number) {
+    if (!auth) return
+    setMemberActionError('')
+    try {
+      setActiveMember(await getFamilyMember(familyId, memberId, auth.token))
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        await signOut()
+        navigate('/login', {
+          replace: true,
+          state: { notice: 'Your session expired. Please sign in again.' },
+        })
+        return
+      }
+      setMemberActionError(getUserFacingError(cause, 'Could not load this family member. Please try again.'))
+    }
+  }
+
+  async function removeMember(member: FamilyMember) {
+    if (
+      !auth ||
+      deletingMemberId !== null ||
+      !window.confirm(
+        `Delete ${member.name} from this family? This also removes their measurements and purchases.`,
+      )
+    ) {
+      return
+    }
+    setMemberActionError('')
+    setDeletingMemberId(member.id)
+    try {
+      await deleteFamilyMember(familyId, member.id, auth.token)
+      setState((current) =>
+        current.status === 'loaded'
+          ? { ...current, members: current.members.filter((item) => item.id !== member.id) }
+          : current,
+      )
+      if (activeMember?.id === member.id) setActiveMember(null)
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        await signOut()
+        navigate('/login', {
+          replace: true,
+          state: { notice: 'Your session expired. Please sign in again.' },
+        })
+        return
+      }
+      setMemberActionError(getUserFacingError(cause, 'Could not delete this family member. Please try again.'))
+    } finally {
+      setDeletingMemberId(null)
+    }
+  }
+
+  function cancelMemberForm() {
+    setShowMemberForm(false)
+    setEditingMemberId(null)
+    setMemberName('')
+    setMemberRelationship('')
+    setMemberError('')
+  }
+
+  const memberActionsBusy =
+    addingMember || savingMember || deletingMemberId !== null
+
   return (
     <main className="page family-page">
-      <Link className="back-link" to="/">
-        <span aria-hidden="true">←</span> Back to Familygrid
+      <Link className="back-link" to={`/family/${familyId}`}>
+        <span aria-hidden="true">←</span> Back to dashboard
       </Link>
       <div className="family-heading">
         <div>
@@ -421,14 +590,25 @@ function FamilyContent({ familyId }: { familyId: string }) {
             <button
               className="auth-secondary add-member-button"
               type="button"
+              disabled={memberActionsBusy}
               onClick={() => {
-                setMemberError('')
-                setShowMemberForm((open) => !open)
+                if (showMemberForm) {
+                  cancelMemberForm()
+                } else {
+                  setMemberError('')
+                  setEditingMemberId(null)
+                  setMemberName('')
+                  setMemberRelationship('')
+                  setShowMemberForm(true)
+                }
               }}
             >
               {showMemberForm ? 'Cancel' : 'Add member'}
             </button>
           </div>
+          {memberActionError && (
+            <p className="auth-notice auth-notice-error" role="alert">{memberActionError}</p>
+          )}
           {state.members.length === 0 ? (
             <p className="body-copy">There aren’t any members here yet.</p>
           ) : (
@@ -444,12 +624,45 @@ function FamilyContent({ familyId }: { familyId: string }) {
                     <span className="member-name">{member.name}</span>
                     <span className="member-role">{member.relationship}</span>
                   </div>
+                  <div className="member-actions">
+                    <button type="button" disabled={memberActionsBusy} onClick={() => void viewMember(member.id)}>View</button>
+                    <Link
+                      className="measurement-link"
+                      aria-label={`Measurements for ${member.name}`}
+                      to={`/family/${familyId}/members/${member.id}/measurements`}
+                    >
+                      Measurements
+                    </Link>
+                    <Link
+                      className="measurement-link"
+                      aria-label={`Brand sizes for ${member.name}`}
+                      to={`/family/${familyId}/members/${member.id}/sizes`}
+                    >
+                      Brand sizes
+                    </Link>
+                    {member.membershipRole !== 'owner' && (
+                      <>
+                        <button type="button" disabled={memberActionsBusy} onClick={() => startEditing(member)}>Edit</button>
+                        <button type="button" disabled={memberActionsBusy} className="member-delete-button" onClick={() => void removeMember(member)}>Delete</button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           )}
+          {activeMember && (
+            <section className="member-detail" aria-label="Family member details">
+              <div>
+                <span className="section-kicker">MEMBER DETAILS</span>
+                <h3 className="card-title">{activeMember.name}</h3>
+                <p className="body-copy">{activeMember.relationship}</p>
+              </div>
+              <button type="button" onClick={() => setActiveMember(null)}>Close</button>
+            </section>
+          )}
           {showMemberForm && (
-            <form className="auth-form add-member-form" onSubmit={(event) => void addMember(event)}>
+            <form className="auth-form add-member-form" onSubmit={(event) => void saveMember(event)}>
               <label className="auth-field">
                 Name
                 <input
@@ -475,8 +688,14 @@ function FamilyContent({ familyId }: { familyId: string }) {
                   {memberError}
                 </p>
               )}
-              <button className="auth-submit" type="submit" disabled={addingMember}>
-                {addingMember ? 'Adding member…' : 'Save member'}
+              <button
+                className="auth-submit"
+                type="submit"
+                disabled={addingMember || savingMember || deletingMemberId !== null}
+              >
+                {addingMember || savingMember
+                  ? editingMemberId === null ? 'Adding member…' : 'Saving changes…'
+                  : editingMemberId === null ? 'Save member' : 'Save changes'}
               </button>
             </form>
           )}
@@ -562,6 +781,8 @@ function AppContent() {
                 <span className="topbar-family-label">My families</span>
                 <ArrowIcon />
               </Link>
+              <Link className="topbar-signin" to="/profile">Profile</Link>
+              <Link className="topbar-signin" to="/settings">Settings</Link>
               <button className="topbar-signout" type="button" onClick={() => void handleSignOut()}>
                 Sign out
               </button>
@@ -583,10 +804,20 @@ function AppContent() {
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
         <Route path="/family" element={<ProtectedRoute><FamilyLanding /></ProtectedRoute>} />
         <Route
           path="/family/:familyId"
           element={<ProtectedRoute><FamilyPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/family/:familyId/members/:memberId/measurements"
+          element={<ProtectedRoute><FamilyMemberMeasurementsRoute /></ProtectedRoute>}
+        />
+        <Route
+          path="/family/:familyId/members/:memberId/sizes"
+          element={<ProtectedRoute><FamilyMemberBrandSizesRoute /></ProtectedRoute>}
         />
         <Route
           path="/family/:familyId/:section"

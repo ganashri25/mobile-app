@@ -4,16 +4,37 @@ import com.familygrid.model.BrandDto
 import com.familygrid.model.BrandRequest
 import com.familygrid.model.SizeDto
 import com.familygrid.model.SizeRequest
+import java.sql.Connection
 import javax.sql.DataSource
 
+enum class BrandDeleteResult {
+    DELETED,
+    NOT_FOUND,
+    PURCHASES_EXIST,
+}
+
 class CatalogRepository(private val dataSource: DataSource) {
-    fun listBrands(): List<BrandDto> = dataSource.read { connection ->
-        connection.prepareStatement(
+    fun listBrands(query: String? = null): List<BrandDto> = dataSource.read { connection ->
+        val sql = if (!query.isNullOrBlank()) {
+            """
+            SELECT id, name, website_url, created_at, updated_at
+            FROM brands
+            WHERE name ILIKE ? ESCAPE '\'
+               OR COALESCE(website_url, '') ILIKE ? ESCAPE '\'
+            ORDER BY lower(name), id
+            """.trimIndent()
+        } else {
             """
             SELECT id, name, website_url, created_at, updated_at
             FROM brands ORDER BY lower(name), id
-            """.trimIndent(),
-        ).use { statement ->
+            """.trimIndent()
+        }
+        connection.prepareStatement(sql).use { statement ->
+            if (!query.isNullOrBlank()) {
+                val pattern = catalogLikePattern(query)
+                statement.setString(1, pattern)
+                statement.setString(2, pattern)
+            }
             statement.executeQuery().use { result ->
                 buildList {
                     while (result.next()) add(result.toBrandDto())
@@ -76,24 +97,76 @@ class CatalogRepository(private val dataSource: DataSource) {
         }
     }
 
-    fun deleteBrand(brandId: Long): Boolean = dataSource.read { connection ->
-        connection.prepareStatement("DELETE FROM brands WHERE id = ?").use { statement ->
+    fun deleteBrand(brandId: Long): BrandDeleteResult = dataSource.transaction { connection ->
+        val exists = connection.prepareStatement(
+            "SELECT id FROM brands WHERE id = ? FOR UPDATE",
+        ).use { statement ->
             statement.setLong(1, brandId)
-            statement.executeUpdate() == 1
+            statement.executeQuery().use { result -> result.next() }
         }
-    }
+        if (!exists) return@transaction BrandDeleteResult.NOT_FOUND
 
-    fun listSizes(brandId: Long): List<SizeDto> = dataSource.read { connection ->
-        connection.prepareStatement(
+        val purchasesExist = connection.prepareStatement(
             """
-            SELECT id, brand_id, category, size_system, label, sort_order,
-                   created_at, updated_at
-            FROM sizes
-            WHERE brand_id = ?
-            ORDER BY category, sort_order, id
+            SELECT EXISTS (
+                SELECT 1
+                FROM purchases p
+                JOIN sizes s ON s.id = p.size_id
+                WHERE s.brand_id = ?
+            )
             """.trimIndent(),
         ).use { statement ->
             statement.setLong(1, brandId)
+            statement.executeQuery().use { result ->
+                check(result.next()) { "Purchase existence query did not return a row." }
+                result.getBoolean(1)
+            }
+        }
+        if (purchasesExist) return@transaction BrandDeleteResult.PURCHASES_EXIST
+
+        connection.deleteByBrand("DELETE FROM family_member_sizes WHERE brand_id = ?", brandId)
+        connection.deleteByBrand("DELETE FROM sizes WHERE brand_id = ?", brandId)
+        connection.deleteByBrand("DELETE FROM brands WHERE id = ?", brandId)
+        BrandDeleteResult.DELETED
+    }
+
+    fun listSizes(
+        brandId: Long,
+        query: String? = null,
+        category: String? = null,
+        sizeSystem: String? = null,
+    ): List<SizeDto> = dataSource.read { connection ->
+        val conditions = mutableListOf("brand_id = ?")
+        val params = mutableListOf<Any>(brandId)
+        if (!query.isNullOrBlank()) {
+            val pattern = catalogLikePattern(query)
+            conditions += "(label ILIKE ? ESCAPE '\\' OR category ILIKE ? ESCAPE '\\' OR size_system ILIKE ? ESCAPE '\\')"
+            params += pattern
+            params += pattern
+            params += pattern
+        }
+        if (!category.isNullOrBlank()) {
+            conditions += "lower(category) = lower(?)"
+            params += category.trim()
+        }
+        if (!sizeSystem.isNullOrBlank()) {
+            conditions += "lower(size_system) = lower(?)"
+            params += sizeSystem.trim()
+        }
+        val sql = """
+            SELECT id, brand_id, category, size_system, label, sort_order,
+                   created_at, updated_at
+            FROM sizes
+            WHERE ${conditions.joinToString(" AND ")}
+            ORDER BY category, sort_order, id
+        """.trimIndent()
+        connection.prepareStatement(sql).use { statement ->
+            params.forEachIndexed { index, value ->
+                when (value) {
+                    is Long -> statement.setLong(index + 1, value)
+                    is String -> statement.setString(index + 1, value)
+                }
+            }
             statement.executeQuery().use { result ->
                 buildList {
                     while (result.next()) add(result.toSizeDto())
@@ -175,6 +248,21 @@ class CatalogRepository(private val dataSource: DataSource) {
             statement.setLong(1, sizeId)
             statement.executeUpdate() == 1
         }
+    }
+}
+
+private fun catalogLikePattern(input: String): String {
+    val escaped = input.trim()
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    return "%$escaped%"
+}
+
+private fun Connection.deleteByBrand(query: String, brandId: Long) {
+    prepareStatement(query).use { statement ->
+        statement.setLong(1, brandId)
+        statement.executeUpdate()
     }
 }
 

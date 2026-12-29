@@ -8,7 +8,13 @@ import 'screens/auth_screens.dart';
 import 'screens/family_dashboard_screen.dart';
 import 'screens/family_landing_screen.dart';
 import 'screens/family_screen.dart';
+import 'screens/family_search_screen.dart';
+import 'screens/member_brand_sizes_screen.dart';
+import 'screens/member_measurements_screen.dart';
+import 'screens/member_notes_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/profile_screen.dart';
+import 'screens/settings_screen.dart';
 import 'theme/familygrid_theme.dart';
 
 void main() {
@@ -20,6 +26,7 @@ void main() {
 final GoRouter _router = GoRouter(
   initialLocation: '/',
   refreshListenable: authController,
+  errorBuilder: (context, state) => const _InvalidFamilyScreen(),
   redirect: (context, state) {
     if (!authController.initialized) return null;
     final path = state.matchedLocation;
@@ -29,7 +36,10 @@ final GoRouter _router = GoRouter(
       '/forgot-password',
       '/reset-password',
     }.contains(path);
-    final isProtected = path == '/family' || path.startsWith('/family/');
+    final isProtected = path == '/profile' ||
+        path == '/settings' ||
+        path == '/family' ||
+        path.startsWith('/family/');
     if (!authController.isAuthenticated && isProtected) return '/login';
     if (authController.isAuthenticated &&
         (path == '/login' || path == '/signup')) {
@@ -62,6 +72,14 @@ final GoRouter _router = GoRouter(
       ),
     ),
     GoRoute(
+      path: '/profile',
+      builder: (context, state) => const ProfileScreen(),
+    ),
+    GoRoute(
+      path: '/settings',
+      builder: (context, state) => const SettingsScreen(),
+    ),
+    GoRoute(
       path: '/family',
       builder: (context, state) => const FamilyLandingScreen(),
     ),
@@ -80,6 +98,18 @@ final GoRouter _router = GoRouter(
         state,
         (familyId) => FamilyScreen(familyId: familyId),
       ),
+    ),
+    GoRoute(
+      path: '/family/:familyId/members/:memberId/measurements',
+      builder: (context, state) => _memberMeasurementsRoute(state),
+    ),
+    GoRoute(
+      path: '/family/:familyId/members/:memberId/sizes',
+      builder: (context, state) => _memberBrandSizesRoute(state),
+    ),
+    GoRoute(
+      path: '/family/:familyId/members/:memberId/notes',
+      builder: (context, state) => _memberNotesRoute(state),
     ),
     GoRoute(
       path: '/family/:familyId/sizes',
@@ -111,6 +141,13 @@ final GoRouter _router = GoRouter(
         ),
       ),
     ),
+    GoRoute(
+      path: '/family/:familyId/search',
+      builder: (context, state) => _familyRoute(
+        state,
+        (familyId) => FamilySearchScreen(familyId: familyId),
+      ),
+    ),
   ],
 );
 
@@ -125,15 +162,56 @@ Widget _familyRoute(
   return builder(familyId);
 }
 
+Widget _memberMeasurementsRoute(GoRouterState state) {
+  final familyId = int.tryParse(state.pathParameters['familyId'] ?? '');
+  final memberId = int.tryParse(state.pathParameters['memberId'] ?? '');
+  if (familyId == null || familyId <= 0 || memberId == null || memberId <= 0) {
+    return const _InvalidFamilyScreen();
+  }
+  return MemberMeasurementsScreen(
+    familyId: familyId,
+    memberId: memberId,
+  );
+}
+
+Widget _memberBrandSizesRoute(GoRouterState state) {
+  final familyId = int.tryParse(state.pathParameters['familyId'] ?? '');
+  final memberId = int.tryParse(state.pathParameters['memberId'] ?? '');
+  if (familyId == null || familyId <= 0 || memberId == null || memberId <= 0) {
+    return const _InvalidFamilyScreen();
+  }
+  return MemberBrandSizesScreen(
+    familyId: familyId,
+    memberId: memberId,
+  );
+}
+
+Widget _memberNotesRoute(GoRouterState state) {
+  final familyId = int.tryParse(state.pathParameters['familyId'] ?? '');
+  final memberId = int.tryParse(state.pathParameters['memberId'] ?? '');
+  if (familyId == null || familyId <= 0 || memberId == null || memberId <= 0) {
+    return const _InvalidFamilyScreen();
+  }
+  return MemberNotesScreen(
+    familyId: familyId,
+    memberId: memberId,
+  );
+}
+
 class FamilygridApp extends StatelessWidget {
   const FamilygridApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'Familygrid',
-      theme: FamilygridTheme.light,
-      routerConfig: _router,
+    return AnimatedBuilder(
+      animation: authController,
+      builder: (context, _) => MaterialApp.router(
+        title: 'Familygrid',
+        theme: FamilygridTheme.light,
+        darkTheme: FamilygridTheme.dark,
+        themeMode: authController.themeMode,
+        routerConfig: _router,
+      ),
     );
   }
 }

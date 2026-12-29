@@ -64,9 +64,14 @@ class FamilyService(
         if (!families.delete(familyId)) notFound("Family")
     }
 
-    fun members(userId: Long, familyId: Long): List<FamilyMemberDto> {
+    fun members(
+        userId: Long,
+        familyId: Long,
+        query: String? = null,
+        relationship: String? = null,
+    ): List<FamilyMemberDto> {
         requireMembership(userId, familyId)
-        return families.listMembers(familyId)
+        return families.listMembers(familyId, query, relationship)
     }
 
     fun member(userId: Long, familyId: Long, memberId: Long): FamilyMemberDto {

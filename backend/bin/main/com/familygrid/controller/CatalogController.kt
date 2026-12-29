@@ -21,7 +21,7 @@ fun Route.catalogRoutes(catalog: CatalogService) {
     authenticate("familygrid-auth") {
         route("/api/brands") {
             get {
-                call.respond(catalog.brands())
+                call.respond(catalog.brands(query = call.optionalQueryText("q")))
             }
             post {
                 call.respond(HttpStatusCode.Created, catalog.createBrand(call.receive<BrandRequest>()))
@@ -44,7 +44,14 @@ fun Route.catalogRoutes(catalog: CatalogService) {
                 }
                 route("/sizes") {
                     get {
-                        call.respond(catalog.sizes(call.pathId("brandId")))
+                        call.respond(
+                            catalog.sizes(
+                                call.pathId("brandId"),
+                                query = call.optionalQueryText("q"),
+                                category = call.optionalQueryText("category", 80),
+                                sizeSystem = call.optionalQueryText("sizeSystem", 40),
+                            ),
+                        )
                     }
                     post {
                         call.respond(

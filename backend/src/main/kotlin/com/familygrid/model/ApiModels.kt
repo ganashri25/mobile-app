@@ -54,6 +54,29 @@ data class AuthResponse(
 data class UpdateProfileRequest(val displayName: String)
 
 @Serializable
+data class ChangePasswordRequest(
+    val currentPassword: String,
+    val newPassword: String,
+)
+
+@Serializable
+data class UserSettingsDto(
+    val notificationsEnabled: Boolean = true,
+    val emailNotifications: Boolean = true,
+    val measurementUnit: String = "cm",
+    val themeMode: String = "system",
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class UpdateUserSettingsRequest(
+    val notificationsEnabled: Boolean? = null,
+    val emailNotifications: Boolean? = null,
+    val measurementUnit: String? = null,
+    val themeMode: String? = null,
+)
+
+@Serializable
 data class FamilyDto(
     val id: Long,
     val name: String,
@@ -121,6 +144,35 @@ data class UpdateMeasurementRequest(
     val unit: String? = null,
     val measuredAt: String? = null,
     val note: String? = null,
+)
+
+@Serializable
+data class FamilyMemberSizeDto(
+    val id: Long,
+    val familyMemberId: Long,
+    val brandId: Long,
+    val brandName: String,
+    val category: String,
+    val sizeSystem: String,
+    val label: String,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Serializable
+data class CreateFamilyMemberSizeRequest(
+    val brandId: Long,
+    val category: String,
+    val sizeSystem: String,
+    val label: String,
+)
+
+@Serializable
+data class UpdateFamilyMemberSizeRequest(
+    val brandId: Long? = null,
+    val category: String? = null,
+    val sizeSystem: String? = null,
+    val label: String? = null,
 )
 
 @Serializable

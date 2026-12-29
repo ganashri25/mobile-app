@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from './auth-context'
-import { requestPasswordReset, resetPassword } from './api'
+import { getUserFacingError, requestPasswordReset, resetPassword } from './api'
 
 function AuthPanel({
   eyebrow,
@@ -38,8 +38,44 @@ function ErrorMessage({ message }: { message: string }) {
   return <AuthNotice message={message} error />
 }
 
+function PasswordVisibilityToggle({
+  visible,
+  label,
+  onToggle,
+}: {
+  visible: boolean
+  label: string
+  onToggle: () => void
+}) {
+  return (
+    <button
+      className="auth-password-toggle"
+      type="button"
+      aria-label={`${visible ? 'Hide' : 'Show'} ${label}`}
+      aria-pressed={visible}
+      onClick={onToggle}
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        {visible ? (
+          <>
+            <path d="m3 3 18 18" />
+            <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+            <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5.2 0 8.8 4.5 9.8 6.1a1.6 1.6 0 0 1 0 1.8 15 15 0 0 1-3.1 3.4" />
+            <path d="M6.2 6.2A15.1 15.1 0 0 0 2.2 11a1.7 1.7 0 0 0 0 2c1 1.6 4.6 6 9.8 6a10.7 10.7 0 0 0 3.1-.5" />
+          </>
+        ) : (
+          <>
+            <path d="M2.2 12s3.6-6 9.8-6 9.8 6 9.8 6-3.6 6-9.8 6-9.8-6-9.8-6Z" />
+            <circle cx="12" cy="12" r="2.5" />
+          </>
+        )}
+      </svg>
+    </button>
+  )
+}
+
 function getErrorMessage(cause: unknown) {
-  return cause instanceof Error ? cause.message : 'Something went wrong. Please try again.'
+  return getUserFacingError(cause)
 }
 
 export function LoginPage() {
@@ -100,15 +136,11 @@ export function LoginPage() {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
-            <button
-              className="auth-password-toggle"
-              type="button"
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              aria-pressed={showPassword}
-              onClick={() => setShowPassword((visible) => !visible)}
-            >
-              {showPassword ? 'Hide' : 'Show'}
-            </button>
+            <PasswordVisibilityToggle
+              visible={showPassword}
+              label="password"
+              onToggle={() => setShowPassword((visible) => !visible)}
+            />
           </span>
         </label>
         <div className="auth-inline-link">
@@ -134,6 +166,8 @@ export function SignupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const destination =
@@ -193,26 +227,40 @@ export function SignupPage() {
         </label>
         <label className="auth-field">
           Password
-          <input
-            type="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          <span className="auth-password-control">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={12}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <PasswordVisibilityToggle
+              visible={showPassword}
+              label="password"
+              onToggle={() => setShowPassword((visible) => !visible)}
+            />
+          </span>
           <span className="auth-help">12 characters minimum; 72 UTF-8 bytes maximum.</span>
         </label>
         <label className="auth-field">
           Confirm password
-          <input
-            type="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-          />
+          <span className="auth-password-control">
+            <input
+              type={showConfirmPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={12}
+              required
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+            />
+            <PasswordVisibilityToggle
+              visible={showConfirmPassword}
+              label="confirm password"
+              onToggle={() => setShowConfirmPassword((visible) => !visible)}
+            />
+          </span>
         </label>
         {error && <ErrorMessage message={error} />}
         <button className="auth-submit" type="submit" disabled={busy}>
@@ -287,6 +335,8 @@ export function ResetPasswordPage() {
   const navigate = useNavigate()
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -330,25 +380,39 @@ export function ResetPasswordPage() {
       <form className="auth-form" onSubmit={submit}>
         <label className="auth-field">
           New password
-          <input
-            type="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          <span className="auth-password-control">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={12}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <PasswordVisibilityToggle
+              visible={showPassword}
+              label="password"
+              onToggle={() => setShowPassword((visible) => !visible)}
+            />
+          </span>
         </label>
         <label className="auth-field">
           Confirm new password
-          <input
-            type="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-          />
+          <span className="auth-password-control">
+            <input
+              type={showConfirmPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={12}
+              required
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+            />
+            <PasswordVisibilityToggle
+              visible={showConfirmPassword}
+              label="confirm password"
+              onToggle={() => setShowConfirmPassword((visible) => !visible)}
+            />
+          </span>
         </label>
         {message && (
           <div>

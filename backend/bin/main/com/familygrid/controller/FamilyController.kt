@@ -1,8 +1,10 @@
 package com.familygrid.controller
 
 import com.familygrid.model.CreateFamilyMemberRequest
+import com.familygrid.model.CreateFamilyMemberSizeRequest
 import com.familygrid.model.CreateFamilyRequest
 import com.familygrid.model.UpdateFamilyMemberRequest
+import com.familygrid.model.UpdateFamilyMemberSizeRequest
 import com.familygrid.model.UpdateFamilyRequest
 import com.familygrid.service.FamilyDataService
 import com.familygrid.service.FamilyService
@@ -65,6 +67,8 @@ fun Route.familyRoutes(
                             families.members(
                                 call.authenticatedUserId(),
                                 call.pathId("familyId"),
+                                query = call.optionalQueryText("q"),
+                                relationship = call.optionalQueryText("relationship", 80),
                             ),
                         )
                     }
@@ -159,6 +163,60 @@ fun Route.familyRoutes(
                                     call.respond(HttpStatusCode.NoContent)
                                 }
                             }
+                            route("/sizes") {
+                                get {
+                                    call.respond(
+                                        familyData.memberSizes(
+                                            call.authenticatedUserId(),
+                                            call.pathId("familyId"),
+                                            call.pathId("memberId"),
+                                        ),
+                                    )
+                                }
+                                post {
+                                    call.respond(
+                                        HttpStatusCode.Created,
+                                        familyData.createMemberSize(
+                                            call.authenticatedUserId(),
+                                            call.pathId("familyId"),
+                                            call.pathId("memberId"),
+                                            call.receive<CreateFamilyMemberSizeRequest>(),
+                                        ),
+                                    )
+                                }
+                                route("/{memberSizeId}") {
+                                    get {
+                                        call.respond(
+                                            familyData.memberSize(
+                                                call.authenticatedUserId(),
+                                                call.pathId("familyId"),
+                                                call.pathId("memberId"),
+                                                call.pathId("memberSizeId"),
+                                            ),
+                                        )
+                                    }
+                                    patch {
+                                        call.respond(
+                                            familyData.updateMemberSize(
+                                                call.authenticatedUserId(),
+                                                call.pathId("familyId"),
+                                                call.pathId("memberId"),
+                                                call.pathId("memberSizeId"),
+                                                call.receive<UpdateFamilyMemberSizeRequest>(),
+                                            ),
+                                        )
+                                    }
+                                    delete {
+                                        familyData.deleteMemberSize(
+                                            call.authenticatedUserId(),
+                                            call.pathId("familyId"),
+                                            call.pathId("memberId"),
+                                            call.pathId("memberSizeId"),
+                                        )
+                                        call.respond(HttpStatusCode.NoContent)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -169,6 +227,9 @@ fun Route.familyRoutes(
                             familyData.purchases(
                                 call.authenticatedUserId(),
                                 call.pathId("familyId"),
+                                query = call.optionalQueryText("q"),
+                                memberId = call.optionalQueryId("memberId"),
+                                brandId = call.optionalQueryId("brandId"),
                             ),
                         )
                     }
@@ -215,12 +276,16 @@ fun Route.familyRoutes(
 
                 route("/notes") {
                     get {
-                        call.respond(
-                            familyData.notes(
-                                call.authenticatedUserId(),
-                                call.pathId("familyId"),
-                            ),
-                        )
+                        val userId = call.authenticatedUserId()
+                        val familyId = call.pathId("familyId")
+                        val familyMemberId = call.optionalQueryId("familyMemberId")
+                        if (familyMemberId != null) {
+                            call.respond(
+                                familyData.notesForMember(userId, familyId, familyMemberId),
+                            )
+                        } else {
+                            call.respond(familyData.notes(userId, familyId))
+                        }
                     }
                     post {
                         call.respond(

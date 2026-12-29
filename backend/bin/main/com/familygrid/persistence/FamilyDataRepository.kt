@@ -2,10 +2,13 @@ package com.familygrid.persistence
 
 import com.familygrid.model.MeasurementDto
 import com.familygrid.model.MeasurementRequest
+import com.familygrid.model.CreateFamilyMemberSizeRequest
+import com.familygrid.model.FamilyMemberSizeDto
 import com.familygrid.model.NoteDto
 import com.familygrid.model.NoteRequest
 import com.familygrid.model.PurchaseDto
 import com.familygrid.model.PurchaseRequest
+import com.familygrid.model.UpdateFamilyMemberSizeRequest
 import java.math.BigDecimal
 import java.sql.Connection
 import java.sql.Types
@@ -165,18 +168,157 @@ class FamilyDataRepository(private val dataSource: DataSource) {
             }
         }
 
-    fun listPurchases(familyId: Long): List<PurchaseDto> = dataSource.read { connection ->
+    fun listMemberSizes(familyId: Long, memberId: Long): List<FamilyMemberSizeDto> =
+        dataSource.read { connection ->
+            connection.prepareStatement(
+                """
+                SELECT fms.id, fms.family_member_id, fms.brand_id, b.name AS brand_name,
+                       fms.category, fms.size_system, fms.label,
+                       fms.created_at, fms.updated_at
+                FROM family_member_sizes fms
+                JOIN family_members fm ON fm.id = fms.family_member_id
+                JOIN brands b ON b.id = fms.brand_id
+                WHERE fm.family_id = ? AND fm.id = ?
+                ORDER BY lower(b.name), fms.category, fms.size_system, fms.id
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setLong(1, familyId)
+                statement.setLong(2, memberId)
+                statement.executeQuery().use { result ->
+                    buildList {
+                        while (result.next()) add(result.toFamilyMemberSizeDto())
+                    }
+                }
+            }
+        }
+
+    fun memberSize(
+        familyId: Long,
+        memberId: Long,
+        memberSizeId: Long,
+    ): FamilyMemberSizeDto? = dataSource.read { connection ->
+        connection.findMemberSize(familyId, memberId, memberSizeId)
+    }
+
+    fun createMemberSize(
+        familyId: Long,
+        memberId: Long,
+        request: CreateFamilyMemberSizeRequest,
+    ): FamilyMemberSizeDto? = dataSource.read { connection ->
+        val id = connection.prepareStatement(
+            """
+            INSERT INTO family_member_sizes
+                (family_member_id, brand_id, category, size_system, label)
+            VALUES (?, ?, ?, ?, ?)
+            RETURNING id
+            """.trimIndent(),
+        ).use { statement ->
+            statement.setLong(1, memberId)
+            statement.setLong(2, request.brandId)
+            statement.setString(3, request.category)
+            statement.setString(4, request.sizeSystem)
+            statement.setString(5, request.label)
+            statement.executeQuery().use { result ->
+                if (result.next()) result.getLong("id") else null
+            }
+        }
+        id?.let { connection.findMemberSize(familyId, memberId, it) }
+    }
+
+    fun updateMemberSize(
+        familyId: Long,
+        memberId: Long,
+        memberSizeId: Long,
+        request: UpdateFamilyMemberSizeRequest,
+    ): FamilyMemberSizeDto? = dataSource.read { connection ->
+        val id = connection.prepareStatement(
+            """
+            UPDATE family_member_sizes fms
+            SET brand_id = COALESCE(?, fms.brand_id),
+                category = COALESCE(?, fms.category),
+                size_system = COALESCE(?, fms.size_system),
+                label = COALESCE(?, fms.label)
+            FROM family_members fm
+            WHERE fm.id = fms.family_member_id
+              AND fm.family_id = ? AND fm.id = ? AND fms.id = ?
+            RETURNING fms.id
+            """.trimIndent(),
+        ).use { statement ->
+            statement.setNullableLong(1, request.brandId)
+            statement.setString(2, request.category)
+            statement.setString(3, request.sizeSystem)
+            statement.setString(4, request.label)
+            statement.setLong(5, familyId)
+            statement.setLong(6, memberId)
+            statement.setLong(7, memberSizeId)
+            statement.executeQuery().use { result ->
+                if (result.next()) result.getLong("id") else null
+            }
+        }
+        id?.let { connection.findMemberSize(familyId, memberId, it) }
+    }
+
+    fun deleteMemberSize(
+        familyId: Long,
+        memberId: Long,
+        memberSizeId: Long,
+    ): Boolean = dataSource.read { connection ->
         connection.prepareStatement(
             """
+            DELETE FROM family_member_sizes fms
+            USING family_members fm
+            WHERE fm.id = fms.family_member_id
+              AND fm.family_id = ? AND fm.id = ? AND fms.id = ?
+            """.trimIndent(),
+        ).use { statement ->
+            statement.setLong(1, familyId)
+            statement.setLong(2, memberId)
+            statement.setLong(3, memberSizeId)
+            statement.executeUpdate() == 1
+        }
+    }
+
+    fun listPurchases(
+        familyId: Long,
+        query: String? = null,
+        memberId: Long? = null,
+        brandId: Long? = null,
+    ): List<PurchaseDto> = dataSource.read { connection ->
+        val conditions = mutableListOf("fm.family_id = ?")
+        val params = mutableListOf<Any>(familyId)
+        if (memberId != null) {
+            conditions += "p.family_member_id = ?"
+            params += memberId
+        }
+        if (brandId != null) {
+            conditions += "s.brand_id = ?"
+            params += brandId
+        }
+        if (!query.isNullOrBlank()) {
+            val pattern = dataLikePattern(query)
+            conditions += "(p.product_name ILIKE ? ESCAPE '\\' OR fm.name ILIKE ? ESCAPE '\\' OR b.name ILIKE ? ESCAPE '\\' OR s.label ILIKE ? ESCAPE '\\')"
+            params += pattern
+            params += pattern
+            params += pattern
+            params += pattern
+        }
+        val sql = """
             SELECT p.id, p.family_member_id, p.size_id, p.product_name, p.purchased_on,
                    p.price, p.currency_code, p.external_reference, p.created_at, p.updated_at
             FROM purchases p
             JOIN family_members fm ON fm.id = p.family_member_id
-            WHERE fm.family_id = ?
+            JOIN sizes s ON s.id = p.size_id
+            JOIN brands b ON b.id = s.brand_id
+            WHERE ${conditions.joinToString(" AND ")}
             ORDER BY p.purchased_on DESC, p.id DESC
-            """.trimIndent(),
-        ).use { statement ->
-            statement.setLong(1, familyId)
+        """.trimIndent()
+        connection.prepareStatement(sql).use { statement ->
+            params.forEachIndexed { index, value ->
+                when (value) {
+                    is Long -> statement.setLong(index + 1, value)
+                    is String -> statement.setString(index + 1, value)
+                }
+            }
             statement.executeQuery().use { result ->
                 buildList {
                     while (result.next()) add(result.toPurchaseDto())
@@ -262,7 +404,21 @@ class FamilyDataRepository(private val dataSource: DataSource) {
     }
 
     fun deletePurchase(familyId: Long, purchaseId: Long): Boolean =
-        dataSource.read { connection ->
+        dataSource.transaction { connection ->
+            connection.prepareStatement(
+                """
+                DELETE FROM notes n
+                USING purchases p, family_members fm
+                WHERE n.purchase_id = p.id
+                  AND fm.id = p.family_member_id
+                  AND fm.family_id = ? AND n.family_id = ? AND p.id = ?
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setLong(1, familyId)
+                statement.setLong(2, familyId)
+                statement.setLong(3, purchaseId)
+                statement.executeUpdate()
+            }
             connection.prepareStatement(
                 """
                 DELETE FROM purchases p
@@ -294,6 +450,27 @@ class FamilyDataRepository(private val dataSource: DataSource) {
             }
         }
     }
+
+    fun listNotesForMember(familyId: Long, memberId: Long): List<NoteDto> =
+        dataSource.read { connection ->
+            connection.prepareStatement(
+                """
+                SELECT id, family_id, author_user_id, family_member_id, purchase_id,
+                       measurement_id, body, created_at, updated_at
+                FROM notes
+                WHERE family_id = ? AND family_member_id = ?
+                ORDER BY updated_at DESC, id DESC
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setLong(1, familyId)
+                statement.setLong(2, memberId)
+                statement.executeQuery().use { result ->
+                    buildList {
+                        while (result.next()) add(result.toNoteDto())
+                    }
+                }
+            }
+        }
 
     fun note(familyId: Long, noteId: Long): NoteDto? = dataSource.read { connection ->
         connection.prepareStatement(
@@ -411,6 +588,30 @@ class FamilyDataRepository(private val dataSource: DataSource) {
             }
         }
 
+    private fun Connection.findMemberSize(
+        familyId: Long,
+        memberId: Long,
+        memberSizeId: Long,
+    ): FamilyMemberSizeDto? =
+        prepareStatement(
+            """
+            SELECT fms.id, fms.family_member_id, fms.brand_id, b.name AS brand_name,
+                   fms.category, fms.size_system, fms.label,
+                   fms.created_at, fms.updated_at
+            FROM family_member_sizes fms
+            JOIN family_members fm ON fm.id = fms.family_member_id
+            JOIN brands b ON b.id = fms.brand_id
+            WHERE fm.family_id = ? AND fm.id = ? AND fms.id = ?
+            """.trimIndent(),
+        ).use { statement ->
+            statement.setLong(1, familyId)
+            statement.setLong(2, memberId)
+            statement.setLong(3, memberSizeId)
+            statement.executeQuery().use { result ->
+                if (result.next()) result.toFamilyMemberSizeDto() else null
+            }
+        }
+
     private fun Connection.findPurchase(familyId: Long, purchaseId: Long): PurchaseDto? =
         prepareStatement(
             """
@@ -427,6 +628,14 @@ class FamilyDataRepository(private val dataSource: DataSource) {
                 if (result.next()) result.toPurchaseDto() else null
             }
         }
+}
+
+private fun dataLikePattern(input: String): String {
+    val escaped = input.trim()
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    return "%$escaped%"
 }
 
 private fun Connection.exists(sql: String, firstId: Long, secondId: Long): Boolean =
@@ -449,6 +658,19 @@ private fun java.sql.ResultSet.toMeasurementDto() =
         unit = getString("unit"),
         measuredAt = requiredInstant("measured_at"),
         note = getString("note"),
+        createdAt = requiredInstant("created_at"),
+        updatedAt = requiredInstant("updated_at"),
+    )
+
+private fun java.sql.ResultSet.toFamilyMemberSizeDto() =
+    FamilyMemberSizeDto(
+        id = getLong("id"),
+        familyMemberId = getLong("family_member_id"),
+        brandId = getLong("brand_id"),
+        brandName = getString("brand_name"),
+        category = getString("category"),
+        sizeSystem = getString("size_system"),
+        label = getString("label"),
         createdAt = requiredInstant("created_at"),
         updatedAt = requiredInstant("updated_at"),
     )

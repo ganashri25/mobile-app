@@ -13,6 +13,7 @@ import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
@@ -53,6 +54,23 @@ fun Route.authRoutes(service: AuthService) {
                 call.respond(
                     service.updateProfile(call.authenticatedUserId(), request.displayName),
                 )
+            }
+            post("/me/password") {
+                val request = call.receive<com.familygrid.model.ChangePasswordRequest>()
+                call.respond(
+                    service.changePassword(call.authenticatedUserId(), request),
+                )
+            }
+            delete("/me") {
+                service.deleteAccount(call.authenticatedUserId())
+                call.respond(HttpStatusCode.NoContent)
+            }
+            get("/me/settings") {
+                call.respond(service.settings(call.authenticatedUserId()))
+            }
+            patch("/me/settings") {
+                val request = call.receive<com.familygrid.model.UpdateUserSettingsRequest>()
+                call.respond(service.updateSettings(call.authenticatedUserId(), request))
             }
         }
     }

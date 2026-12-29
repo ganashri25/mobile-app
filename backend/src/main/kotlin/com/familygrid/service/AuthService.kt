@@ -4,12 +4,15 @@ import com.familygrid.api.ApiException
 import com.familygrid.api.conflict
 import com.familygrid.api.unauthorized
 import com.familygrid.model.AuthResponse
+import com.familygrid.model.ChangePasswordRequest
 import com.familygrid.model.ForgotPasswordRequest
 import com.familygrid.model.LoginRequest
 import com.familygrid.model.MessageResponse
 import com.familygrid.model.RegisterRequest
 import com.familygrid.model.ResetPasswordRequest
+import com.familygrid.model.UpdateUserSettingsRequest
 import com.familygrid.model.UserProfile
+import com.familygrid.model.UserSettingsDto
 import com.familygrid.persistence.AuthSessionRepository
 import com.familygrid.persistence.PasswordResetRepository
 import com.familygrid.persistence.UserRepository
@@ -116,6 +119,67 @@ class AuthService(
         return users.updateDisplayName(userId, normalizedName) ?: unauthorized()
     }
 
+    fun changePassword(userId: Long, request: ChangePasswordRequest): MessageResponse {
+        val currentHash = users.findPasswordHashById(userId) ?: unauthorized()
+        if (request.currentPassword.isEmpty() ||
+            request.currentPassword.toByteArray(StandardCharsets.UTF_8).size > PasswordHasher.MAX_PASSWORD_BYTES ||
+            !passwordHasher.verify(request.currentPassword, currentHash)
+        ) {
+            throw ApiException(
+                HttpStatusCode.Unauthorized,
+                "invalid_current_password",
+                "Current password is incorrect.",
+            )
+        }
+        validateNewPassword(request.newPassword)
+        if (request.newPassword == request.currentPassword) {
+            throw ApiException(
+                HttpStatusCode.BadRequest,
+                "password_unchanged",
+                "New password must be different from your current password.",
+            )
+        }
+        val newHash = passwordHasher.hash(request.newPassword)
+        if (!users.updatePassword(userId, newHash)) unauthorized()
+        return MessageResponse("Your password has been updated.")
+    }
+
+    fun deleteAccount(userId: Long) {
+        if (!users.deleteAccount(userId)) unauthorized()
+    }
+
+    fun settings(userId: Long): UserSettingsDto {
+        users.findById(userId) ?: unauthorized()
+        return users.findSettings(userId)
+    }
+
+    fun updateSettings(userId: Long, request: UpdateUserSettingsRequest): UserSettingsDto {
+        users.findById(userId) ?: unauthorized()
+        val unit = request.measurementUnit?.trim()?.lowercase()
+        if (unit != null && unit !in ALLOWED_UNITS) {
+            throw ApiException(
+                HttpStatusCode.BadRequest,
+                "invalid_measurement_unit",
+                "measurementUnit must be either 'cm' or 'in'.",
+            )
+        }
+        val theme = request.themeMode?.trim()?.lowercase()
+        if (theme != null && theme !in ALLOWED_THEMES) {
+            throw ApiException(
+                HttpStatusCode.BadRequest,
+                "invalid_theme_mode",
+                "themeMode must be 'light', 'dark', or 'system'.",
+            )
+        }
+        return users.upsertSettings(
+            userId,
+            request.copy(
+                measurementUnit = unit,
+                themeMode = theme,
+            ),
+        )
+    }
+
     private fun UserProfile.toAuthResponse() =
         jwtTokens.issue(this).let { issued ->
             sessions.create(id, issued.tokenId, issued.expiresAt)
@@ -175,6 +239,8 @@ class AuthService(
     companion object {
         private const val RESET_TOKEN_TTL_SECONDS = 15 * 60L
         private val RESET_TOKEN_PATTERN = Regex("^[A-Za-z0-9_-]{43}$")
+        private val ALLOWED_UNITS = setOf("cm", "in")
+        private val ALLOWED_THEMES = setOf("light", "dark", "system")
         private val secureRandom = SecureRandom()
     }
 }

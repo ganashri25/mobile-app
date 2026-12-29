@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../api/auth_api.dart';
 import '../api/family_api.dart';
+import '../api/user_facing_error.dart';
 import '../auth/auth_controller.dart';
 import '../models/family_member.dart';
 import '../theme/familygrid_theme.dart';
@@ -19,8 +20,11 @@ class FamilyScreen extends StatefulWidget {
 
 class _FamilyScreenState extends State<FamilyScreen> {
   final FamilyApi _api = FamilyApi();
+  final TextEditingController _searchController = TextEditingController();
   late Future<FamilyScreenData> _familyData;
-  bool _isAddingMember = false;
+  List<FamilyMember>? _members;
+  String _activeSearchQuery = '';
+  bool _isMutatingMember = false;
 
   @override
   void initState() {
@@ -35,7 +39,11 @@ class _FamilyScreenState extends State<FamilyScreen> {
     }
     try {
       final family = _api.getFamily(widget.familyId, token);
-      final members = _api.getMembers(widget.familyId, token);
+      final members = _api.getMembers(
+        widget.familyId,
+        token,
+        query: _activeSearchQuery.isEmpty ? null : _activeSearchQuery,
+      );
       return FamilyScreenData(
         family: await family,
         members: await members,
@@ -50,6 +58,24 @@ class _FamilyScreenState extends State<FamilyScreen> {
 
   void _reload() {
     setState(() {
+      _members = null;
+      _familyData = _loadFamilyData();
+    });
+  }
+
+  void _searchMembers() {
+    setState(() {
+      _activeSearchQuery = _searchController.text.trim();
+      _members = null;
+      _familyData = _loadFamilyData();
+    });
+  }
+
+  void _clearMemberSearch() {
+    _searchController.clear();
+    setState(() {
+      _activeSearchQuery = '';
+      _members = null;
       _familyData = _loadFamilyData();
     });
   }
@@ -57,22 +83,24 @@ class _FamilyScreenState extends State<FamilyScreen> {
   Future<void> _addMember() async {
     final draft = await showDialog<FamilyMemberDraft>(
       context: context,
-      builder: (context) => const _AddMemberDialog(),
+      builder: (context) => const _MemberDialog(),
     );
     if (draft == null || !mounted) return;
 
     final token = authController.token;
     if (token == null) return;
-    setState(() => _isAddingMember = true);
+    setState(() => _isMutatingMember = true);
     try {
-      await _api.addMember(
+      final member = await _api.addMember(
         widget.familyId,
         token,
         name: draft.name,
         relationship: draft.relationship,
       );
       if (!mounted) return;
-      _reload();
+      final currentMembers = _members ?? (await _familyData).members;
+      if (!mounted) return;
+      setState(() => _members = [...currentMembers, member]);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Family member added.')),
       );
@@ -88,11 +116,186 @@ class _FamilyScreenState extends State<FamilyScreen> {
     } on Exception catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not add family member: $error')),
+          SnackBar(
+            content: Text(
+              userFacingError(
+                error,
+                fallback: 'Could not add this family member. Please try again.',
+              ),
+            ),
+          ),
         );
       }
     } finally {
-      if (mounted) setState(() => _isAddingMember = false);
+      if (mounted) setState(() => _isMutatingMember = false);
+    }
+  }
+
+  Future<void> _viewMember(FamilyMember member) async {
+    final token = authController.token;
+    if (token == null) return;
+    try {
+      final details = await _api.getMember(
+        widget.familyId,
+        member.id,
+        token,
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(details.name),
+          content: Text('Relationship: ${details.relationship}'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } on AuthApiException catch (error) {
+      if (error.statusCode == 401) {
+        await authController.clearExpiredSession();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              userFacingError(
+                error,
+                fallback: 'Could not load this family member. Please try again.',
+              ),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _editMember(FamilyMember member) async {
+    final draft = await showDialog<FamilyMemberDraft>(
+      context: context,
+      builder: (context) => _MemberDialog(member: member),
+    );
+    if (draft == null || !mounted) return;
+    final token = authController.token;
+    if (token == null) return;
+    setState(() => _isMutatingMember = true);
+    try {
+      final updated = await _api.updateMember(
+        widget.familyId,
+        member.id,
+        token,
+        name: draft.name,
+        relationship: draft.relationship,
+      );
+      final currentMembers = _members ?? (await _familyData).members;
+      if (!mounted) return;
+      setState(() {
+        _members = currentMembers
+            .map((item) => item.id == updated.id ? updated : item)
+            .toList(growable: false);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Family member updated.')),
+      );
+    } on AuthApiException catch (error) {
+      if (error.statusCode == 401) {
+        await authController.clearExpiredSession();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              userFacingError(
+                error,
+                fallback: 'Could not update this family member. Please try again.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isMutatingMember = false);
+    }
+  }
+
+  Future<void> _deleteMember(FamilyMember member) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete family member?'),
+        content: Text(
+          'Delete ${member.name}? Their measurements and purchases will also be removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final token = authController.token;
+    if (token == null) return;
+    final previousMembers = _members ?? (await _familyData).members;
+    if (!mounted) return;
+    setState(() {
+      _isMutatingMember = true;
+      _members = previousMembers
+          .where((item) => item.id != member.id)
+          .toList(growable: false);
+    });
+    try {
+      await _api.deleteMember(widget.familyId, member.id, token);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Family member deleted.')),
+      );
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _members = previousMembers);
+      if (error.statusCode == 401) {
+        await authController.clearExpiredSession();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() => _members = previousMembers);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              userFacingError(
+                error,
+                fallback: 'Could not delete this family member. Please try again.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isMutatingMember = false);
     }
   }
 
@@ -110,13 +313,19 @@ class _FamilyScreenState extends State<FamilyScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content:
-                Text('Could not securely clear the saved session: $error')),
+                Text(
+                  userFacingError(
+                    error,
+                    fallback: 'Could not clear the saved session. Please try again.',
+                  ),
+                )),
       );
     }
   }
 
   @override
   void dispose() {
+    _searchController.dispose();
     _api.dispose();
     super.dispose();
   }
@@ -125,12 +334,32 @@ class _FamilyScreenState extends State<FamilyScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Back to dashboard',
+          onPressed: () => context.go('/family/${widget.familyId}'),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
         title: const Text('Family space'),
         actions: [
+          IconButton(
+            tooltip: 'Search family space',
+            onPressed: () => context.go('/family/${widget.familyId}/search'),
+            icon: const Icon(Icons.search_rounded),
+          ),
           IconButton(
             tooltip: 'Refresh family members',
             onPressed: _reload,
             icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            tooltip: 'Profile',
+            onPressed: () => context.go('/profile'),
+            icon: const Icon(Icons.person_outline_rounded),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            onPressed: () => context.go('/settings'),
+            icon: const Icon(Icons.settings_outlined),
           ),
           IconButton(
             tooltip: 'Sign out',
@@ -148,6 +377,9 @@ class _FamilyScreenState extends State<FamilyScreen> {
             return FutureBuilder<FamilyScreenData>(
               future: _familyData,
               builder: (context, snapshot) {
+                final members = snapshot.data == null
+                    ? null
+                    : _members ?? snapshot.data!.members;
                 return SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
@@ -171,6 +403,58 @@ class _FamilyScreenState extends State<FamilyScreen> {
                             active: FamilyFeature.members.path,
                           ),
                           const SizedBox(height: 16),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 200,
+                                      maxWidth: 420,
+                                    ),
+                                    child: TextField(
+                                      controller: _searchController,
+                                      textInputAction: TextInputAction.search,
+                                      onSubmitted: (_) => _searchMembers(),
+                                      decoration: InputDecoration(
+                                        labelText: 'Search members',
+                                        hintText: 'Name or relationship...',
+                                        prefixIcon:
+                                            const Icon(Icons.search_rounded),
+                                        suffixIcon: _searchController
+                                                    .text.isEmpty &&
+                                                _activeSearchQuery.isEmpty
+                                            ? null
+                                            : IconButton(
+                                                tooltip: 'Clear member search',
+                                                onPressed: _clearMemberSearch,
+                                                icon: const Icon(
+                                                    Icons.close_rounded),
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                  FilledButton.icon(
+                                    onPressed: _searchMembers,
+                                    icon: const Icon(Icons.search_rounded),
+                                    label: const Text('Search'),
+                                  ),
+                                  if (_activeSearchQuery.isNotEmpty)
+                                    OutlinedButton.icon(
+                                      onPressed: _clearMemberSearch,
+                                      icon: const Icon(
+                                          Icons.filter_alt_off_rounded),
+                                      label: const Text('Clear'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
                           if (snapshot.connectionState ==
                               ConnectionState.waiting)
                             const _StatusCard(
@@ -181,23 +465,61 @@ class _FamilyScreenState extends State<FamilyScreen> {
                             )
                           else if (snapshot.hasError)
                             _ErrorCard(
-                              message: snapshot.error.toString(),
+                              message: userFacingError(snapshot.error!),
                               onRetry: _reload,
                             )
-                          else if ((snapshot.data!.members).isEmpty)
-                            const _StatusCard(
-                              icon: Icons.people_alt_rounded,
+                          else if (members!.isEmpty)
+                            _StatusCard(
+                              icon: _activeSearchQuery.isEmpty
+                                  ? Icons.people_alt_rounded
+                                  : Icons.search_off_rounded,
                               iconColor: FamilygridColors.teal,
-                              title: 'Your space is ready for its people.',
-                              message: 'There aren’t any members here yet.',
+                              title: _activeSearchQuery.isEmpty
+                                  ? 'Your space is ready for its people.'
+                                  : 'No matching members found.',
+                              message: _activeSearchQuery.isEmpty
+                                  ? 'There aren’t any members here yet.'
+                                  : 'Try another search term or clear the filter.',
                             )
                           else
-                            _MembersPanel(members: snapshot.data!.members),
+                            _MembersPanel(
+                              members: members,
+                              onView: _isMutatingMember ? null : _viewMember,
+                              onMeasurements: _isMutatingMember
+                                  ? null
+                                  : (member) => context.go(
+                                        '/family/${widget.familyId}/members/${member.id}/measurements',
+                                      ),
+                              onBrandSizes: _isMutatingMember
+                                  ? null
+                                  : (member) => context.go(
+                                        '/family/${widget.familyId}/members/${member.id}/sizes',
+                                      ),
+                              onNotes: _isMutatingMember
+                                  ? null
+                                  : (member) => context.go(
+                                        '/family/${widget.familyId}/members/${member.id}/notes',
+                                      ),
+                              onEdit: _isMutatingMember
+                                  ? null
+                                  : (member) {
+                                      if (member.membershipRole != 'owner') {
+                                        _editMember(member);
+                                      }
+                                    },
+                              onDelete: _isMutatingMember
+                                  ? null
+                                  : (member) {
+                                      if (member.membershipRole != 'owner') {
+                                        _deleteMember(member);
+                                      }
+                                    },
+                            ),
                           if (snapshot.hasData) ...[
                             const SizedBox(height: 16),
                             OutlinedButton.icon(
-                              onPressed: _isAddingMember ? null : _addMember,
-                              icon: _isAddingMember
+                              onPressed: _isMutatingMember ? null : _addMember,
+                              icon: _isMutatingMember
                                   ? const SizedBox.square(
                                       dimension: 18,
                                       child: CircularProgressIndicator(
@@ -208,8 +530,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
                                       Icons.person_add_alt_1_rounded,
                                     ),
                               label: Text(
-                                _isAddingMember
-                                    ? 'Adding member…'
+                                _isMutatingMember
+                                    ? 'Saving member…'
                                     : 'Add a family member',
                               ),
                             ),
@@ -272,7 +594,7 @@ class _FamilyHeading extends StatelessWidget {
                   'YOUR HOME BASE',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: FamilygridColors.teal,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w600,
                         letterSpacing: 1,
                       ),
                 ),
@@ -323,17 +645,26 @@ class FamilyMemberDraft {
   final String relationship;
 }
 
-class _AddMemberDialog extends StatefulWidget {
-  const _AddMemberDialog();
+class _MemberDialog extends StatefulWidget {
+  const _MemberDialog({this.member});
 
+  final FamilyMember? member;
   @override
-  State<_AddMemberDialog> createState() => _AddMemberDialogState();
+  State<_MemberDialog> createState() => _MemberDialogState();
 }
 
-class _AddMemberDialogState extends State<_AddMemberDialog> {
+class _MemberDialogState extends State<_MemberDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _relationship = TextEditingController();
+  late final TextEditingController _name;
+  late final TextEditingController _relationship;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.member?.name ?? '');
+    _relationship =
+        TextEditingController(text: widget.member?.relationship ?? '');
+  }
 
   @override
   void dispose() {
@@ -354,7 +685,9 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Add a family member'),
+        title: Text(widget.member == null
+            ? 'Add a family member'
+            : 'Edit family member'),
         content: Form(
           key: _formKey,
           child: Column(
@@ -389,7 +722,7 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
           ),
           FilledButton(
             onPressed: _submit,
-            child: const Text('Add member'),
+            child: Text(widget.member == null ? 'Add member' : 'Save changes'),
           ),
         ],
       );
@@ -523,9 +856,23 @@ class _StatusIcon extends StatelessWidget {
 }
 
 class _MembersPanel extends StatelessWidget {
-  const _MembersPanel({required this.members});
+  const _MembersPanel({
+    required this.members,
+    required this.onView,
+    required this.onMeasurements,
+    required this.onBrandSizes,
+    required this.onNotes,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final List<FamilyMember> members;
+  final ValueChanged<FamilyMember>? onView;
+  final ValueChanged<FamilyMember>? onMeasurements;
+  final ValueChanged<FamilyMember>? onBrandSizes;
+  final ValueChanged<FamilyMember>? onNotes;
+  final ValueChanged<FamilyMember>? onEdit;
+  final ValueChanged<FamilyMember>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -539,7 +886,7 @@ class _MembersPanel extends StatelessWidget {
               'YOUR PEOPLE',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: FamilygridColors.teal,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w600,
                     letterSpacing: 1,
                   ),
             ),
@@ -555,7 +902,19 @@ class _MembersPanel extends StatelessWidget {
                 padding: EdgeInsets.only(
                   bottom: index == members.length - 1 ? 0 : 10,
                 ),
-                child: _MemberTile(member: member, index: index),
+                child: _MemberTile(
+                  member: member,
+                  index: index,
+                  onView: onView == null ? null : () => onView!(member),
+                  onMeasurements: onMeasurements == null
+                      ? null
+                      : () => onMeasurements!(member),
+                  onBrandSizes:
+                      onBrandSizes == null ? null : () => onBrandSizes!(member),
+                  onNotes: onNotes == null ? null : () => onNotes!(member),
+                  onEdit: onEdit == null ? null : () => onEdit!(member),
+                  onDelete: onDelete == null ? null : () => onDelete!(member),
+                ),
               );
             }),
           ],
@@ -566,10 +925,25 @@ class _MembersPanel extends StatelessWidget {
 }
 
 class _MemberTile extends StatelessWidget {
-  const _MemberTile({required this.member, required this.index});
+  const _MemberTile({
+    required this.member,
+    required this.index,
+    required this.onView,
+    required this.onMeasurements,
+    required this.onBrandSizes,
+    required this.onNotes,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final FamilyMember member;
   final int index;
+  final VoidCallback? onView;
+  final VoidCallback? onMeasurements;
+  final VoidCallback? onBrandSizes;
+  final VoidCallback? onNotes;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -595,7 +969,7 @@ class _MemberTile extends StatelessWidget {
             foregroundColor: FamilygridColors.deepNavy,
             child: Text(
               initial,
-              style: const TextStyle(fontWeight: FontWeight.w900),
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(width: 12),
@@ -606,24 +980,76 @@ class _MemberTile extends StatelessWidget {
                 Text(
                   member.name,
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                       ),
                 ),
                 Text(
                   member.relationship,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: FamilygridColors.teal,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          const Icon(
-            Icons.check_circle_rounded,
-            color: FamilygridColors.teal,
-            semanticLabel: 'In your family circle',
+          PopupMenuButton<String>(
+            tooltip: 'Member actions',
+            enabled: onView != null ||
+                onMeasurements != null ||
+                onBrandSizes != null ||
+                onNotes != null ||
+                onEdit != null ||
+                onDelete != null,
+            onSelected: (action) {
+              switch (action) {
+                case 'view':
+                  onView?.call();
+                  break;
+                case 'measurements':
+                  onMeasurements?.call();
+                  break;
+                case 'brand-sizes':
+                  onBrandSizes?.call();
+                  break;
+                case 'notes':
+                  onNotes?.call();
+                  break;
+                case 'edit':
+                  onEdit?.call();
+                  break;
+                case 'delete':
+                  onDelete?.call();
+                  break;
+              }
+            },
+            itemBuilder: (context) => [
+              if (onView != null)
+                const PopupMenuItem(value: 'view', child: Text('View')),
+              if (onMeasurements != null)
+                const PopupMenuItem(
+                  value: 'measurements',
+                  child: Text('Measurements'),
+                ),
+              if (onBrandSizes != null)
+                const PopupMenuItem(
+                  value: 'brand-sizes',
+                  child: Text('Brand sizes'),
+                ),
+              if (onNotes != null)
+                const PopupMenuItem(
+                  value: 'notes',
+                  child: Text('Notes'),
+                ),
+              if (member.membershipRole != 'owner' && onEdit != null)
+                const PopupMenuItem(value: 'edit', child: Text('Edit')),
+              if (member.membershipRole != 'owner' && onDelete != null)
+                const PopupMenuItem(value: 'delete', child: Text('Delete')),
+            ],
+            icon: const Icon(
+              Icons.more_vert_rounded,
+              semanticLabel: 'Member actions',
+            ),
           ),
         ],
       ),

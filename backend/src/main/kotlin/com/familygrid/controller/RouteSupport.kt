@@ -23,3 +23,28 @@ fun ApplicationCall.pathId(name: String): Long {
     return value
 }
 
+fun ApplicationCall.optionalQueryId(name: String): Long? {
+    val raw = request.queryParameters[name] ?: return null
+    val value = raw.toLongOrNull()
+    if (value == null || value <= 0) {
+        throw ApiException(
+            HttpStatusCode.BadRequest,
+            "invalid_query_parameter",
+            "$name must be a positive integer.",
+        )
+    }
+    return value
+}
+
+fun ApplicationCall.optionalQueryText(name: String, maxLength: Int = 200): String? {
+    val raw = request.queryParameters[name]?.trim() ?: return null
+    if (raw.isEmpty()) return null
+    if (raw.length > maxLength) {
+        throw ApiException(
+            HttpStatusCode.BadRequest,
+            "invalid_query_parameter",
+            "$name must be at most $maxLength characters.",
+        )
+    }
+    return raw
+}

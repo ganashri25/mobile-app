@@ -2,10 +2,13 @@ package com.familygrid
 
 import com.familygrid.security.JwtTokens
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.options
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
@@ -35,6 +38,55 @@ class ApiRoutesTest {
 
         assertEquals(HttpStatusCode.Unauthorized, response.status)
         assertTrue(response.bodyAsText().contains("unauthorized"))
+    }
+
+    @Test
+    fun `CORS allows configured HTTPS frontend origins and authorization headers`() =
+        testApplication {
+            application {
+                module(
+                    dataSource,
+                    tokens,
+                    null,
+                    corsAllowedOrigins = listOf("https://ganashri25.github.io"),
+                )
+            }
+
+            val response = client.options("/api/auth/login") {
+                header(HttpHeaders.Origin, "https://ganashri25.github.io")
+                header(HttpHeaders.AccessControlRequestMethod, "POST")
+                header(HttpHeaders.AccessControlRequestHeaders, "authorization,content-type")
+            }
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(
+                "https://ganashri25.github.io",
+                response.headers[HttpHeaders.AccessControlAllowOrigin],
+            )
+            assertTrue(
+                response.headers[HttpHeaders.AccessControlAllowHeaders]
+                    .orEmpty()
+                    .contains("authorization", ignoreCase = true),
+            )
+        }
+
+    @Test
+    fun `CORS rejects origins that are not configured`() = testApplication {
+        application {
+            module(
+                dataSource,
+                tokens,
+                null,
+                corsAllowedOrigins = listOf("https://ganashri25.github.io"),
+            )
+        }
+
+        val response = client.options("/api/auth/login") {
+            header(HttpHeaders.Origin, "https://untrusted.example")
+            header(HttpHeaders.AccessControlRequestMethod, "POST")
+        }
+
+        assertTrue(response.headers[HttpHeaders.AccessControlAllowOrigin] == null)
     }
 
     @Test

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../api/user_facing_error.dart';
 import '../auth/auth_controller.dart';
 import '../theme/familygrid_theme.dart';
 
@@ -46,7 +47,14 @@ class _LoginScreenState extends State<LoginScreen> {
         context.go('/family');
       }
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(
+          () => _error = userFacingError(
+            error,
+            fallback: 'Could not sign in. Check your details and try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -145,6 +153,8 @@ class _SignupScreenState extends State<SignupScreen> {
   final _confirmPassword = TextEditingController();
   String? _error;
   bool _busy = false;
+  bool _hidePassword = true;
+  bool _hideConfirmPassword = true;
 
   @override
   void dispose() {
@@ -174,7 +184,14 @@ class _SignupScreenState extends State<SignupScreen> {
         context.go('/family');
       }
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(
+          () => _error = userFacingError(
+            error,
+            fallback: 'Could not create your account. Please try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -219,27 +236,52 @@ class _SignupScreenState extends State<SignupScreen> {
                 const SizedBox(height: 15),
                 TextFormField(
                   controller: _password,
-                  obscureText: true,
+                  obscureText: _hidePassword,
                   autofillHints: const [AutofillHints.newPassword],
                   textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Password',
                     helperText:
                         '12 characters minimum; 72 UTF-8 bytes maximum.',
-                    prefixIcon: Icon(Icons.lock_outline_rounded),
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      tooltip:
+                          _hidePassword ? 'Show password' : 'Hide password',
+                      onPressed: () => setState(
+                        () => _hidePassword = !_hidePassword,
+                      ),
+                      icon: Icon(
+                        _hidePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
                   ),
                   validator: _validatePassword,
                 ),
                 const SizedBox(height: 15),
                 TextFormField(
                   controller: _confirmPassword,
-                  obscureText: true,
+                  obscureText: _hideConfirmPassword,
                   autofillHints: const [AutofillHints.newPassword],
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Confirm password',
-                    prefixIcon: Icon(Icons.lock_reset_rounded),
+                    prefixIcon: const Icon(Icons.lock_reset_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: _hideConfirmPassword
+                          ? 'Show confirm password'
+                          : 'Hide confirm password',
+                      onPressed: () => setState(
+                        () => _hideConfirmPassword = !_hideConfirmPassword,
+                      ),
+                      icon: Icon(
+                        _hideConfirmPassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
                   ),
                   validator: (value) => value != _password.text
                       ? 'The passwords do not match.'
@@ -297,7 +339,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     try {
       _message = await authController.requestPasswordReset(_email.text.trim());
     } on Exception catch (error) {
-      _error = error.toString();
+      _error = userFacingError(
+        error,
+        fallback: 'Could not send the password reset email. Please try again.',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -369,6 +414,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   String? _message;
   String? _error;
   bool _busy = false;
+  bool _hidePassword = true;
+  bool _hideConfirmPassword = true;
 
   @override
   void dispose() {
@@ -403,7 +450,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           ? resetMessage
           : '$resetMessage $cleanupWarning';
     } on Exception catch (error) {
-      _error = error.toString();
+      _error = userFacingError(
+        error,
+        fallback: 'Could not reset your password. Please try again.',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -432,25 +482,50 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                 children: [
                   TextFormField(
                     controller: _password,
-                    obscureText: true,
+                    obscureText: _hidePassword,
                     autofillHints: const [AutofillHints.newPassword],
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'New password',
-                      prefixIcon: Icon(Icons.lock_outline_rounded),
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        tooltip:
+                            _hidePassword ? 'Show password' : 'Hide password',
+                        onPressed: () => setState(
+                          () => _hidePassword = !_hidePassword,
+                        ),
+                        icon: Icon(
+                          _hidePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
                     ),
                     validator: _validatePassword,
                   ),
                   const SizedBox(height: 15),
                   TextFormField(
                     controller: _confirmPassword,
-                    obscureText: true,
+                    obscureText: _hideConfirmPassword,
                     autofillHints: const [AutofillHints.newPassword],
                     textInputAction: TextInputAction.done,
                     onFieldSubmitted: (_) => _submit(),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Confirm new password',
-                      prefixIcon: Icon(Icons.lock_reset_rounded),
+                      prefixIcon: const Icon(Icons.lock_reset_rounded),
+                      suffixIcon: IconButton(
+                        tooltip: _hideConfirmPassword
+                            ? 'Show confirm password'
+                            : 'Hide confirm password',
+                        onPressed: () => setState(
+                          () => _hideConfirmPassword = !_hideConfirmPassword,
+                        ),
+                        icon: Icon(
+                          _hideConfirmPassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
                     ),
                     validator: (value) => value != _password.text
                         ? 'The passwords do not match.'
@@ -523,7 +598,7 @@ class _AuthPage extends StatelessWidget {
                           style:
                               Theme.of(context).textTheme.labelSmall?.copyWith(
                                     color: FamilygridColors.teal,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w600,
                                     letterSpacing: 1.2,
                                   ),
                         ),
@@ -587,8 +662,8 @@ class _MessageCard extends StatelessWidget {
         ),
         child: Text(
           message,
-          style: const TextStyle(
-            color: FamilygridColors.deepNavy,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurface,
             fontWeight: FontWeight.w600,
           ),
         ),

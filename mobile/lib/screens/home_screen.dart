@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../auth/auth_controller.dart';
+import '../api/user_facing_error.dart';
 import '../theme/familygrid_theme.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -20,8 +21,12 @@ class HomeScreen extends StatelessWidget {
       context.go('/login');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content:
-                Text('Could not securely clear the saved session: $error')),
+            content: Text(
+          userFacingError(
+            error,
+            fallback: 'Could not clear the saved session. Please try again.',
+          ),
+        )),
       );
     }
   }
@@ -31,40 +36,46 @@ class HomeScreen extends StatelessWidget {
     return AnimatedBuilder(
       animation: authController,
       builder: (context, _) {
-        final colors = Theme.of(context).colorScheme;
         final isSignedIn = authController.isAuthenticated;
         return Scaffold(
           appBar: AppBar(
             title: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
                     color: FamilygridColors.mint,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(11),
                   ),
                   child: const Icon(
                     Icons.grid_view_rounded,
                     color: FamilygridColors.deepNavy,
-                    size: 21,
+                    size: 20,
                   ),
                 ),
-                const SizedBox(width: 10),
-                const Text('familygrid'),
+                const SizedBox(width: 8),
+                const Flexible(
+                  child: Text(
+                    'familygrid',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             actions: isSignedIn
                 ? [
-                    if (MediaQuery.sizeOf(context).width >= 420)
+                    if (MediaQuery.sizeOf(context).width >= 600)
                       TextButton.icon(
                         onPressed: () => context.go('/family'),
                         icon: const Icon(Icons.people_alt_outlined),
                         label: const Text('My families'),
                         style: TextButton.styleFrom(
-                          foregroundColor: FamilygridColors.teal,
+                          foregroundColor:
+                              Theme.of(context).colorScheme.primary,
                           textStyle:
-                              const TextStyle(fontWeight: FontWeight.w800),
+                              const TextStyle(fontWeight: FontWeight.w600),
                         ),
                       )
                     else
@@ -73,6 +84,16 @@ class HomeScreen extends StatelessWidget {
                         onPressed: () => context.go('/family'),
                         icon: const Icon(Icons.people_alt_outlined),
                       ),
+                    IconButton(
+                      tooltip: 'Profile',
+                      onPressed: () => context.go('/profile'),
+                      icon: const Icon(Icons.person_outline_rounded),
+                    ),
+                    IconButton(
+                      tooltip: 'Settings',
+                      onPressed: () => context.go('/settings'),
+                      icon: const Icon(Icons.settings_outlined),
+                    ),
                     IconButton(
                       tooltip: 'Sign out',
                       onPressed: () => _signOut(context),
@@ -128,7 +149,7 @@ class HomeScreen extends StatelessWidget {
                                         .labelSmall
                                         ?.copyWith(
                                           color: FamilygridColors.deepNavy,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w600,
                                           letterSpacing: 1,
                                         ),
                                   ),
@@ -214,9 +235,9 @@ class HomeScreen extends StatelessWidget {
                                     children: [
                                       Row(
                                         children: [
-                                          Icon(
+                                          const Icon(
                                             Icons.home_rounded,
-                                            color: colors.primary,
+                                            color: FamilygridColors.teal,
                                           ),
                                           const SizedBox(width: 8),
                                           Expanded(
@@ -228,7 +249,7 @@ class HomeScreen extends StatelessWidget {
                                                   ?.copyWith(
                                                     color:
                                                         FamilygridColors.teal,
-                                                    fontWeight: FontWeight.w900,
+                                                    fontWeight: FontWeight.w600,
                                                     letterSpacing: 1,
                                                   ),
                                             ),
@@ -240,14 +261,20 @@ class HomeScreen extends StatelessWidget {
                                         'Make room for your people.',
                                         style: Theme.of(context)
                                             .textTheme
-                                            .titleLarge,
+                                            .titleLarge
+                                            ?.copyWith(
+                                              color: FamilygridColors.deepNavy,
+                                            ),
                                       ),
                                       const SizedBox(height: 7),
                                       Text(
                                         'Create a family space and add the people who belong in it.',
                                         style: Theme.of(context)
                                             .textTheme
-                                            .bodyMedium,
+                                            .bodyMedium
+                                            ?.copyWith(
+                                              color: FamilygridColors.deepNavy,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -284,7 +311,7 @@ class HomeScreen extends StatelessWidget {
                                           .labelSmall
                                           ?.copyWith(
                                             color: FamilygridColors.teal,
-                                            fontWeight: FontWeight.w900,
+                                            fontWeight: FontWeight.w600,
                                             letterSpacing: 1,
                                           ),
                                     ),
